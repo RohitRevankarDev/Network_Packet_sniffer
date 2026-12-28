@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}PacketTracer — Advanced Network Security Platform{% endblock %}
+
+{% block hero_title %}🚀 PacketTracer Pro{% endblock %}
+{% block hero_text %}
+Next-generation network security platform combining real-time packet analysis, AI-powered threat detection, and comprehensive network monitoring in one unified solution.
+{% endblock %}
+
+{% block hero_actions %}
+<div class="hero-actions">
+    <a href="/packets/" class="btn btn-primary">
+        <i class="fas fa-play"></i> Start Live Capture
+    </a>
+    <a href="/anomly/" class="btn btn-ghost">
+        <i class="fas fa-shield-alt"></i> Security Dashboard
+    </a>
+    <a href="/map/" class="btn btn-ghost">
+        <i class="fas fa-globe"></i> Network Map
+    </a>
+</div>
+{% endblock %}
+
+{% block hero_extra %}
+  <div class="status-indicators">
+    <div class="pill status-active">
+      <i class="fas fa-satellite-dish"></i>
+      <span>Live Monitoring</span>
+    </div>
+    <div class="pill status-secure">
+      <i class="fas fa-brain"></i>
+      <span>AI Detection</span>
+    </div>
+    <div class="pill status-global">
+      <i class="fas fa-globe-americas"></i>
+      <span>Global Intelligence</span>
+    </div>
+    <div class="pill status-realtime">
+      <i class="fas fa-bolt"></i>
+      <span>Real-time Analysis</span>
+    </div>
+  </div>
+{% endblock %}
+
+{% block content %}
+<style>
+  /* Enhanced status indicators */
+  .status-indicators {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 24px;
+  }
+  
+  .status-indicators .pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.3s ease;
+  }
+  
+  .status-active {
+    background: rgba(0, 209, 166, 0.1);
+    border-color: rgba(0, 209, 166, 0.2);
+    color: var(--accent-2);
+  }
+  
+  .status-secure {
+    background: rgba(255, 107, 107, 0.1);
+    border-color: rgba(255, 107, 107, 0.2);
+    color: #ff6b6b;
+  }
+  
+  .status-global {
+    background: rgba(0, 183, 255, 0.1);
+    border-color: rgba(0, 183, 255, 0.2);
+    color: var(--accent);
+  }
+  
+  .status-realtime {
+    background: rgba(254, 202, 87, 0.1);
+    border-color: rgba(254, 202, 87, 0.2);
+    color: #feca57;
+  }
+  
+  /* Enhanced features grid */
+  .features-wrap {
+    padding: 60px 0;
+  }
+  
+  .features {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 24px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  
+  .feature-card {
+    background: linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.008));
+    border: 1px solid rgba(255,255,255,0.03);
+    padding: 28px;
+    border-radius: 16px;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+  }
+  
+  .feature-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+  
+  .feature-card:hover {
+    transform: translateY(-8px);
+    border-color: rgba(0,183,255,0.3);
+    box-shadow: 
+      0 12px 35px rgba(0,183,255,0.1),
+      0 0 25px rgba(0,183,255,0.08);
+  }
+  
+  .feature-card:hover::before {
+    opacity: 1;
+  }
+  
+  .feature-icon {
+    font-size: 2.5rem;
+    margin-bottom: 16px;
+    display: block;
+  }
+  
+  .feature-card h4 {
+    color: #dffcff;
+    font-size: 1.25rem;
+    font-weight: 700;
+    margin: 0 0 12px 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  
+  .feature-card p {
+    color: var(--muted);
+    line-height: 1.6;
+    margin: 0 0 16px 0;
+  }
+  
+  .feature-link {
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 14px;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.3s ease;
+  }
+  
+  .feature-link:hover {
+    color: var(--accent-2);
+    transform: translateX(4px);
+  }
+  
+</style>
+
+<div class="features-wrap">
+  <div class="features">
+    
+    <div class="feature-card">
+      <div class="feature-icon">🛡️</div>
+      <h4>AI-Powered Security</h4>
+      <p>Advanced machine learning algorithms detect network anomalies, intrusions, and suspicious patterns in real-time with high accuracy.</p>
+      <a href="/anomly/" class="feature-link">
+        Open Security Dashboard <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+    <div class="feature-card">
+      <div class="feature-icon">📡</div>
+      <h4>Live Packet Capture</h4>
+      <p>Stream and analyze network packets instantly with advanced filtering by protocol, port, IP address, and custom criteria.</p>
+      <a href="/packets/" class="feature-link">
+        Start Live Capture <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+    <div class="feature-card">
+      <div class="feature-icon">🌍</div>
+      <h4>Global Threat Intelligence</h4>
+      <p>Geo-locate traffic sources and destinations with integrated threat intelligence feeds for comprehensive security awareness.</p>
+      <a href="/map/" class="feature-link">
+        View Network Map <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+    <div class="feature-card">
+      <div class="feature-icon">🔬</div>
+      <h4>Attack Simulation</h4>
+      <p>Test your security posture with realistic attack simulations using real-world attack patterns and threat scenarios.</p>
+      <a href="/anomly/" class="feature-link">
+        Run Simulations <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+    <div class="feature-card">
+      <div class="feature-icon">📊</div>
+      <h4>Advanced Analytics</h4>
+      <p>Comprehensive traffic statistics, performance metrics, and security insights with interactive dashboards and reports.</p>
+      <a href="/stats/" class="feature-link">
+        View Analytics <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+    <div class="feature-card">
+      <div class="feature-icon">⚡</div>
+      <h4>Real-time Processing</h4>
+      <p>High-performance packet processing engine capable of handling enterprise-scale network traffic with minimal latency.</p>
+      <a href="/packets/" class="feature-link">
+        See Performance <i class="fas fa-arrow-right"></i>
+      </a>
+    </div>
+
+  </div>
+</div>
+{% endblock %}

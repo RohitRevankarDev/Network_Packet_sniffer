@@ -1,0 +1,1041 @@
+
+
+{% extends "base.html" %}
+{% block title %}Geolocation — PacketTracer{% endblock %}
+
+{% block hero_title %}🌍 Global Network Intelligence{% endblock %}
+{% block hero_text %}Real-time geolocation mapping with threat intelligence and comprehensive network traffic analysis{% endblock %}
+
+{% block hero_actions %}
+<div class="hero-actions">
+    <button id="refresh-map" class="btn btn-primary">
+        <i class="fas fa-sync-alt"></i> Refresh Map
+    </button>
+    <button id="toggle-clusters" class="btn btn-ghost">
+        <i class="fas fa-layer-group"></i> Toggle Clusters
+    </button>
+</div>
+{% endblock %}
+
+{% block hero_extra %}
+<div class="status-indicators">
+    <div class="pill map-status">
+        <i class="fas fa-satellite-dish" id="map-status-icon"></i>
+        <span id="map-status-text">Loading...</span>
+    </div>
+    <div class="pill data-freshness">
+        <i class="fas fa-clock"></i>
+        <span id="data-age">Real-time</span>
+    </div>
+    <div class="pill threat-level">
+        <i class="fas fa-shield-alt"></i>
+        <span>Threat Level: <span id="threat-level">Low</span></span>
+    </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  /* Enhanced status indicators */
+  .status-indicators {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 24px;
+  }
+  
+  .status-indicators .pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 999px;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 13px;
+    transition: all 0.3s ease;
+  }
+  
+  .map-status.active {
+    background: rgba(0, 209, 166, 0.1);
+    border-color: rgba(0, 209, 166, 0.2);
+    color: var(--accent-2);
+  }
+  
+  .data-freshness {
+    background: rgba(0, 183, 255, 0.1);
+    border-color: rgba(0, 183, 255, 0.2);
+    color: var(--accent);
+  }
+  
+  .threat-level {
+    background: rgba(254, 202, 87, 0.1);
+    border-color: rgba(254, 202, 87, 0.2);
+    color: #feca57;
+  }
+  
+  .threat-level.high {
+    background: rgba(255, 107, 107, 0.1);
+    border-color: rgba(255, 107, 107, 0.2);
+    color: #ff6b6b;
+  }
+  
+  /* Dashboard layout */
+  .dashboard-container {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 40px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  
+  /* Map section - takes up top space */
+  .map-section {
+    background: var(--card);
+    border: 1px solid rgba(255,255,255,0.03);
+    border-radius: 16px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    height: 70vh;
+    min-height: 500px;
+  }
+  
+  .map-header {
+    padding: 20px 24px;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    background: rgba(255,255,255,0.01);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  
+  .map-title {
+    color: #dffcff;
+    font-size: 1.25rem;
+    font-weight: 700;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  
+  .map-controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  
+  .map-container {
+    flex: 1;
+    position: relative;
+    min-height: 500px;
+  }
+  
+  #map { 
+    height: 100%; 
+    width: 100%; 
+    background: var(--panel);
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: 0;
+  }
+  
+  /* Cards section below map */
+  .cards-section {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+    gap: 20px;
+  }
+  
+  /* Bright theme for Leaflet popups */
+  .leaflet-popup-content-wrapper {
+    background: #ffffff !important;
+    color: #333333 !important;
+    border-radius: 8px !important;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.15) !important;
+    border: 1px solid rgba(0,0,0,0.1) !important;
+  }
+  
+  .leaflet-popup-content {
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+    margin: 12px 16px !important;
+  }
+  
+  .leaflet-popup-tip {
+    background: #ffffff !important;
+  }
+  
+  /* Custom marker styles */
+  .marker-cluster {
+    background: rgba(0,183,255,0.2) !important;
+    border: 2px solid var(--accent) !important;
+    color: #fff !important;
+    border-radius: 50% !important;
+  }
+  
+  .marker-cluster-small {
+    background: rgba(0,183,255,0.3) !important;
+  }
+  
+  .marker-cluster-medium {
+    background: rgba(0,183,255,0.4) !important;
+  }
+  
+  .marker-cluster-large {
+    background: rgba(0,183,255,0.5) !important;
+  }
+  
+  /* Card components */
+  .card-section {
+    background: var(--card);
+    border: 1px solid rgba(255,255,255,0.03);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  .card-header {
+    padding: 20px 24px;
+    background: rgba(255,255,255,0.01);
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+  }
+  
+  .card-title {
+    color: #dffcff;
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  
+  .card-content {
+    padding: 20px 24px;
+    flex: 1;
+  }
+  
+  /* Statistics cards in sidebar */
+  .stats-grid {
+    display: grid;
+    gap: 12px;
+  }
+  
+  .stat-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px;
+    background: rgba(255,255,255,0.02);
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.05);
+  }
+  
+  .stat-label {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  
+  .stat-value {
+    color: #dffcff;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  
+  .stat-value.threat {
+    color: #ff6b6b;
+  }
+  
+  .stat-value.safe {
+    color: var(--accent-2);
+  }
+  
+  /* Country list */
+  .country-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 12px;     
+  box-sizing: content-box; 
+  }
+
+  
+  .country-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.02);
+  }
+  
+  .country-item:last-child {
+    border-bottom: none;
+  }
+  
+  .country-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  
+  .country-name {
+    color: #dffcff;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  
+  .country-flag {
+    width: 20px;
+    height: 15px;
+    border-radius: 2px;
+    background: rgba(255,255,255,0.1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+  }
+  
+  .country-count {
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  
+  .country-threat {
+    color: #ff6b6b;
+    font-size: 12px;
+    margin-left: 8px;
+  }
+  
+  /* Filter controls */
+  .filter-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  
+  .filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  
+  .filter-label {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  
+  .filter-select {
+    padding: 8px 12px;
+    background: rgba(255,255,255,0.02);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px;
+    color: #e6f0f2;
+    font-size: 13px;
+  }
+  
+  .filter-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 0;
+  }
+  
+  .toggle-switch {
+    width: 40px;
+    height: 20px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 10px;
+    position: relative;
+    cursor: pointer;
+    transition: all 0.3s ease;
+  }
+  
+  .toggle-switch.active {
+    background: var(--accent);
+  }
+  
+  .toggle-switch::after {
+    content: '';
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    background: white;
+    border-radius: 50%;
+    top: 2px;
+    left: 2px;
+    transition: all 0.3s ease;
+  }
+  
+  .toggle-switch.active::after {
+    left: 22px;
+  }
+  
+  /* Responsive design */
+  @media (max-width: 1200px) {
+    .cards-section {
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    }
+  }
+  
+  @media (max-width: 768px) {
+    .cards-section {
+      grid-template-columns: 1fr;
+    }
+    
+    .map-section {
+      height: 50vh;
+      min-height: 400px;
+    }
+  }
+  
+</style>
+
+<div class="dashboard-container">
+  <!-- Main Map Section -->
+  <div class="map-section">
+    <div class="map-header">
+      <h3 class="map-title">
+        <i class="fas fa-globe-americas"></i> Global Network Map
+      </h3>
+      <div class="map-controls">
+        <select id="time-filter" class="filter-select">
+          <option value="2">Last 2 minutes</option>
+          <option value="5">Last 5 minutes</option>
+          <option value="10">Last 10 minutes</option>
+          <option value="30">Last 30 minutes</option>
+        </select>
+        <button id="fullscreen-map" class="btn btn-ghost" title="Fullscreen">
+          <i class="fas fa-expand"></i>
+        </button>
+      </div>
+    </div>
+    <div class="map-container">
+      <div id="map"></div>
+    </div>
+  </div>
+
+  <!-- Cards Section Below Map -->
+  <div class="cards-section">
+    <!-- Live Statistics -->
+    <div class="card-section">
+      <div class="card-header">
+        <h4 class="card-title">
+          <i class="fas fa-chart-line"></i> Live Statistics
+        </h4>
+      </div>
+      <div class="card-content">
+        <div class="stats-grid">
+          <div class="stat-item">
+            <span class="stat-label">Total Packets</span>
+            <span class="stat-value" id="total-packets">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Unique Countries</span>
+            <span class="stat-value" id="unique-countries">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Threat Sources</span>
+            <span class="stat-value threat" id="threat-sources">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Safe Sources</span>
+            <span class="stat-value safe" id="safe-sources">0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Country Breakdown -->
+    <div class="card-section">
+      <div class="card-header">
+        <h4 class="card-title">
+          <i class="fas fa-flag"></i> Top Countries
+        </h4>
+      </div>
+      <div class="card-content">
+        <div class="country-list" id="country-list">
+          <div style="text-align:center; color:var(--muted); padding:20px;">
+            <i class="fas fa-info-circle"></i><br>
+            No data available
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Map Controls -->
+    <div class="card-section">
+      <div class="card-header">
+        <h4 class="card-title">
+          <i class="fas fa-cog"></i> Map Controls
+        </h4>
+      </div>
+      <div class="card-content">
+        <div class="filter-section">
+          <div class="filter-group">
+            <label class="filter-label">Protocol Filter</label>
+            <select id="protocol-filter" class="filter-select">
+              <option value="">All Protocols</option>
+              <option value="TCP">TCP</option>
+              <option value="UDP">UDP</option>
+              <option value="ICMP">ICMP</option>
+            </select>
+          </div>
+          
+          <div class="filter-toggle">
+            <div class="toggle-switch" id="cluster-toggle"></div>
+            <span class="filter-label">Enable Clustering</span>
+          </div>
+          
+          <div class="filter-toggle">
+            <div class="toggle-switch active" id="threats-toggle"></div>
+            <span class="filter-label">Show Threats Only</span>
+          </div>
+          
+          <div class="filter-toggle">
+            <div class="toggle-switch active" id="auto-refresh-toggle"></div>
+            <span class="filter-label">Auto Refresh</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent Activity -->
+    <div class="card-section">
+      <div class="card-header">
+        <h4 class="card-title">
+          <i class="fas fa-clock"></i> Recent Activity
+        </h4>
+      </div>
+      <div class="card-content">
+        <div id="recent-activity" style="max-height: 250px; overflow-y: auto;">
+          <div style="text-align:center; color:var(--muted); padding:20px;">
+            <i class="fas fa-info-circle"></i><br>
+            No recent activity
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// Wrap everything in an async IIFE with error handling
+(async function() {
+  let map; 
+  let hasAutoZoomed = false;
+
+  try {
+    // Initialize map with dark theme
+    
+    
+    // Check if map container exists
+    const mapElement = document.getElementById('map');
+    if (!mapElement) {
+      throw new Error('Map container not found');
+    }
+    
+    // Initialize the map
+    map = L.map('map', {
+      worldCopyJump: false,
+      maxBounds: [[-90, -180], [90, 180]],
+      maxBoundsViscosity: 1.0,
+      zoomControl: true
+    }).setView([20.5937, 78.9629], 3);
+    
+    // Add error tile layer
+    const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      noWrap: true,
+      errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+    }).addTo(map);
+    
+    // Add error event listener to tile layer
+    tileLayer.on('tileerror', function(error) {
+      console.error('Error loading map tiles:', error);
+    });
+      
+    console.log('Map initialized successfully');
+
+    } catch (error) {
+      console.error('Error initializing map:', error);
+    }
+
+
+    const statusElement = document.getElementById('map-status-text');
+    const statusIcon = document.getElementById('map-status-icon');
+    const dataAgeElement = document.getElementById('data-age');
+  
+
+  // fetch geo points
+  async function loadPoints(limit) {
+    try {
+      const minutes = document.getElementById('time-filter')?.value || 2;
+
+      const url =
+        `/api/packets/geo/?limit=${limit}&minutes=${minutes}`;
+
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('fetch failed ' + r.status);
+      const data = await r.json();
+      return data.results || data; // adapt to your API shape
+    } catch (e) {
+      console.error('loadPoints', e);
+      return [];
+    }
+  }
+
+  
+  // create markers and return layergroup
+  function markersFrom(points) {
+    const lg = L.featureGroup();
+    points.forEach(p => {
+      if (p.lat === null || p.lat === undefined || p.lon === null || p.lon === undefined) return;
+      const lat = parseFloat(p.lat), lon = parseFloat(p.lon);
+      if (isNaN(lat) || isNaN(lon)) return;
+      
+      // Create different colored markers for blacklisted countries
+      let marker;
+      if (p.is_blacklisted) {
+        // Red marker for blacklisted countries
+        const redIcon = new L.Icon({
+          iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-red.png',
+          shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+          iconSize: [20, 32],
+          iconAnchor: [10, 32],
+          popupAnchor: [1, -28],
+          shadowSize: [32, 32]
+        });
+        marker = L.marker([lat, lon], { icon: redIcon });
+      } else {
+        // Custom blue marker for normal countries
+        const blueIcon = new L.Icon({
+          iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-blue.png',
+          shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+          iconSize: [20, 32],
+          iconAnchor: [10, 32],
+          popupAnchor: [1, -28],
+          shadowSize: [32, 32]
+        });
+        marker = L.marker([lat, lon], { icon: blueIcon });
+      }
+      
+      const popup = `
+        <div style="min-width: 200px;">
+          <div style="font-weight: bold; margin-bottom: 8px; color: #2c3e50;">
+            <i class="fas fa-exchange-alt"></i> ${p.src_ip || ''} → ${p.dst_ip || ''}
+          </div>
+          <div style="margin-bottom: 4px; color: #34495e;">
+            <i class="fas fa-network-wired"></i> <strong>Protocol:</strong> ${p.protocol||'Unknown'}
+          </div>
+          <div style="margin-bottom: 4px; color: #34495e;">
+            <i class="fas fa-weight-hanging"></i> <strong>Length:</strong> ${p.length||'Unknown'} bytes
+          </div>
+          <div style="margin-bottom: 4px; color: #34495e;">
+            <i class="fas fa-globe"></i> <strong>Country:</strong> ${p.country || 'Unknown'}
+          </div>
+          ${p.organization ? `<div style="margin-bottom: 4px; color: #34495e;"><i class="fas fa-building"></i> <strong>Org:</strong> ${p.organization}</div>` : ''}
+          ${p.is_blacklisted ? '<div style="color: #e74c3c; font-weight: bold; margin-top: 8px;"><i class="fas fa-exclamation-triangle"></i> BLACKLISTED COUNTRY</div>' : ''}
+          <div style="margin-top: 8px; font-size: 11px; color: #7f8c8d;">
+            <i class="fas fa-clock"></i> ${new Date(p.timestamp).toLocaleString()}
+          </div>
+        </div>
+      `;
+      marker.bindPopup(popup);
+      lg.addLayer(marker);
+    });
+    return lg;
+  }
+
+  // Check if sniffer is running before showing any data
+  async function checkSnifferStatus() {
+    try {
+      const response = await fetch('/api/sniffer/status/');
+      const data = await response.json();
+      return data.running;
+    } catch (e) {
+      console.error('Failed to check sniffer status:', e);
+      return false;
+    }
+  }
+
+  // Function to update map with live data
+  async function updateMapIfCapturing() {
+    if (window._mapPaused) return;
+
+    const isCapturing = await checkSnifferStatus();
+    
+    try {
+      // Show loading state
+      statusElement.textContent = 'Loading...';
+      statusIcon.className = 'fas fa-circle-notch fa-spin';
+      
+      // Check if sniffer is running
+      const isRunning = await checkSnifferStatus();
+      
+      if (isRunning) {
+        // Update status to show we're live
+        statusElement.textContent = 'Live';
+        statusElement.parentElement.classList.add('active');
+        statusIcon.className = 'fas fa-circle';
+        statusIcon.style.color = '#00d1a6';
+        statusIcon.style.animation = 'pulse 2s infinite';
+        
+        // Update data freshness timestamp
+        dataAgeElement.textContent = 'Just now';
+        dataAgeElement.title = new Date().toLocaleString();
+        
+        // Load and display points
+        const pts = await loadPoints(500);
+        updateStats(pts || []);
+
+        if (pts && pts.length > 0) {
+          // Clear existing markers
+          if (window.markersLayer) {
+            window.markersLayer.clearLayers();
+          }
+          
+          // Add new markers
+          window.markersLayer = markersFrom(pts);
+          window.markersLayer.addTo(map);
+          
+          // Update statistics
+          updateStats(pts);
+          
+          // Fit map to bounds if we have points
+          if (pts.length > 0 && !hasAutoZoomed) {
+          const bounds = window.markersLayer.getBounds();
+          if (bounds.isValid()) {
+            map.fitBounds(bounds, { padding: [50, 50] });
+            hasAutoZoomed = true; // prevent future auto zooms
+          }
+        }
+
+        } else {
+          console.log('No geolocation data available');
+          // Show a message on the map
+          if (!document.getElementById('no-data-message')) {
+            const noDataMsg = document.createElement('div');
+            noDataMsg.id = 'no-data-message';
+            noDataMsg.style.position = 'absolute';
+            noDataMsg.style.top = '50%';
+            noDataMsg.style.left = '50%';
+            noDataMsg.style.transform = 'translate(-50%, -50%)';
+            noDataMsg.style.background = 'rgba(0,0,0,0.7)';
+            noDataMsg.style.color = 'white';
+            noDataMsg.style.padding = '20px';
+            noDataMsg.style.borderRadius = '5px';
+            noDataMsg.style.textAlign = 'center';
+            noDataMsg.style.zIndex = '1000';
+            noDataMsg.innerHTML = `
+              <i class="fas fa-map-marker-alt" style="font-size: 2em; margin-bottom: 10px;"></i>
+              <h3>No Data Available</h3>
+              <p>Waiting for network packets with geolocation data...</p>
+            `;
+            document.getElementById('map').appendChild(noDataMsg);
+          }
+        }
+      } else {
+        // Sniffer is not running
+        statusElement.textContent = 'Not Running';
+        statusElement.parentElement.classList.remove('active');
+        statusIcon.className = 'fas fa-circle';
+        statusIcon.style.color = '#ff6b6b';
+        statusIcon.style.animation = 'none';
+        
+        // Show not running message
+        if (!document.getElementById('not-running-message')) {
+          const notRunningMsg = document.createElement('div');
+          notRunningMsg.id = 'not-running-message';
+          notRunningMsg.style.position = 'absolute';
+          notRunningMsg.style.top = '50%';
+          notRunningMsg.style.left = '50%';
+          notRunningMsg.style.transform = 'translate(-50%, -50%)';
+          notRunningMsg.style.background = 'rgba(0,0,0,0.7)';
+          notRunningMsg.style.color = 'white';
+          notRunningMsg.style.padding = '20px';
+          notRunningMsg.style.borderRadius = '5px';
+          notRunningMsg.style.textAlign = 'center';
+          notRunningMsg.style.zIndex = '1000';
+          notRunningMsg.innerHTML = `
+            <i class="fas fa-exclamation-triangle" style="font-size: 2em; margin-bottom: 10px; color: #ff6b6b;"></i>
+            <h3>Sniffer Not Running</h3>
+            <p>Start the packet sniffer to see live data on the map.</p>
+            <button id="start-sniffer-btn" class="btn btn-primary" style="margin-top: 10px;">
+              <i class="fas fa-play"></i> Start Sniffer
+            </button>
+          `;
+          document.getElementById('map').appendChild(notRunningMsg);
+          
+          // Add event listener for start button
+          document.getElementById('start-sniffer-btn')?.addEventListener('click', async () => {
+            try {
+              const response = await fetch('/api/sniffer/start/', { method: 'POST' });
+              if (response.ok) {
+                // Remove the message and refresh the map
+                notRunningMsg.remove();
+                await updateMapIfCapturing();
+              } else {
+                throw new Error('Failed to start sniffer');
+              }
+            } catch (error) {
+              console.error('Error starting sniffer:', error);
+              alert('Failed to start sniffer. Please check the console for details.');
+            }
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Error updating map:', error);
+      // Update status to show error
+      statusElement.textContent = 'Error';
+      statusIcon.className = 'fas fa-exclamation-circle';
+      statusIcon.style.color = '#ff6b6b';
+      statusIcon.style.animation = 'none';
+      
+      // Show error message
+      if (!document.getElementById('error-message')) {
+        const errorMsg = document.createElement('div');
+        errorMsg.id = 'error-message';
+        errorMsg.style.position = 'absolute';
+        errorMsg.style.top = '50%';
+        errorMsg.style.left = '50%';
+        errorMsg.style.transform = 'translate(-50%, -50%)';
+        errorMsg.style.background = 'rgba(255, 107, 107, 0.9)';
+        errorMsg.style.color = 'white';
+        errorMsg.style.padding = '20px';
+        errorMsg.style.borderRadius = '5px';
+        errorMsg.style.textAlign = 'center';
+        errorMsg.style.zIndex = '1000';
+        errorMsg.style.maxWidth = '80%';
+        errorMsg.innerHTML = `
+          <i class="fas fa-exclamation-circle" style="font-size: 2em; margin-bottom: 10px;"></i>
+          <h3>Error Loading Map Data</h3>
+          <p>${error.message || 'An unknown error occurred'}</p>
+          <button id="retry-btn" class="btn btn-ghost" style="margin-top: 10px; color: white; border-color: white;">
+            <i class="fas fa-sync"></i> Retry
+          </button>
+        `;
+        document.getElementById('map').appendChild(errorMsg);
+        
+        // Add retry functionality
+        document.getElementById('retry-btn')?.addEventListener('click', () => {
+          errorMsg.remove();
+          updateMapIfCapturing();
+        });
+      }
+    }
+  }
+
+  // Update statistics and country list
+  async function updateStats(points) {
+    const recentPackets = Array.isArray(points) ? points : [];
+
+    // Total packets
+    document.getElementById('total-packets').textContent =
+      recentPackets.length;
+
+    // Unique countries
+    const countries = recentPackets
+      .map(p => p.country)
+      .filter(Boolean);
+
+    document.getElementById('unique-countries').textContent =
+      new Set(countries).size;
+
+    // Threat sources
+    const threats = recentPackets.filter(p => p.is_blacklisted);
+    document.getElementById('threat-sources').textContent =
+      threats.length;
+
+    // Safe sources
+    document.getElementById('safe-sources').textContent =
+      recentPackets.length - threats.length;
+
+    // Threat level
+    const threatLevel = document.getElementById('threat-level');
+    const threatPill = document.querySelector('.threat-level');
+
+    const threatRate =
+      recentPackets.length > 0
+        ? (threats.length / recentPackets.length) * 100
+        : 0;
+
+    if (threatRate > 20) {
+      threatLevel.textContent = 'High';
+      threatPill.classList.add('high');
+    } else if (threatRate > 10) {
+      threatLevel.textContent = 'Medium';
+      threatPill.classList.remove('high');
+    } else {
+      threatLevel.textContent = 'Low';
+      threatPill.classList.remove('high');
+    }
+    
+    const countryList = document.getElementById('country-list');
+    if (!countryList) return;
+
+    const countryCounts = {};
+    recentPackets.forEach(p => {
+      if (!p.country) return;
+      countryCounts[p.country] = (countryCounts[p.country] || 0) + 1;
+    });
+
+    const topCountries = Object.entries(countryCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10);
+
+    countryList.innerHTML = topCountries.length
+      ? topCountries.map(([country, count]) => `
+          <div class="country-item">
+            <div class="country-info">
+              <span class="country-flag">${getCountryFlag(country)}</span>
+              <span class="country-name">${country}</span>
+            </div>
+            <span class="country-count">${count}</span>
+          </div>
+        `).join('')
+      : '<div style="text-align:center; color:var(--muted); padding:20px;">No country data</div>';
+
+}
+
+
+
+  // Simple country flag mapping
+  function getCountryFlag(country) {
+    const flags = {
+      'United States': '🇺🇸',
+      'China': '🇨🇳',
+      'Russia': '🇷🇺',
+      'Germany': '🇩🇪',
+      'United Kingdom': '🇬🇧',
+      'France': '🇫🇷',
+      'Japan': '🇯🇵',
+      'India': '🇮🇳',
+      'Brazil': '🇧🇷',
+      'Canada': '🇨🇦',
+      'Australia': '🇦🇺',
+      'Unknown': '🏳️'
+    };
+    return flags[country] || '🌐';
+  }
+  
+  // Update recent activity
+  function updateRecentActivity(points) {
+    const recentActivity = document.getElementById('recent-activity');
+    const recent = points.slice(0, 5); // Last 5 packets
+    
+    if (recent.length === 0) {
+      recentActivity.innerHTML = `
+        <div style="text-align:center; color:var(--muted); padding:20px;">
+          <i class="fas fa-info-circle"></i><br>
+          No recent activity
+        </div>
+      `;
+      return;
+    }
+    
+    recentActivity.innerHTML = recent.map(p => `
+      <div style="padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.02); font-size: 12px;">
+        <div style="color: #dffcff; font-weight: 600;">
+          ${p.src_ip} → ${p.dst_ip}
+        </div>
+        <div style="color: var(--muted); margin-top: 2px;">
+          ${p.country || 'Unknown'} • ${p.protocol || 'Unknown'} • ${new Date(p.timestamp).toLocaleTimeString()}
+          ${p.is_blacklisted ? ' <span style="color: #ff6b6b;">⚠️</span>' : ''}
+        </div>
+      </div>
+    `).join('');
+  }
+  
+  // Control event handlers
+  document.getElementById('refresh-map').addEventListener('click', async () => {
+    if (window.markersLayer) {
+      map.removeLayer(window.markersLayer);
+      window.markersLayer = null;
+    }
+
+    // Reset UI
+    document.getElementById('total-packets').textContent = '0';
+    document.getElementById('unique-countries').textContent = '0';
+    document.getElementById('threat-sources').textContent = '0';
+    document.getElementById('safe-sources').textContent = '0';
+
+    document.getElementById('country-list').innerHTML = `
+      <div style="text-align:center; color:var(--muted); padding:20px;">
+        Refreshing...
+      </div>
+    `;
+
+    // Force fresh fetch
+    await updateMapIfCapturing();
+ });
+
+  
+  document.getElementById('toggle-clusters').addEventListener('click', () => {
+    const toggle = document.getElementById('cluster-toggle');
+    toggle.classList.toggle('active');
+    // Implement clustering logic here
+  });
+  
+  
+  document.getElementById('fullscreen-map').addEventListener('click', () => {
+    const mapContainer = document.querySelector('.map-section');
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else {
+      mapContainer.requestFullscreen();
+    }
+  });
+  
+  // Toggle switches
+  document.querySelectorAll('.toggle-switch').forEach(toggle => {
+    toggle.addEventListener('click', () => {
+      toggle.classList.toggle('active');
+    });
+  });
+  
+  // Time filter
+  document.getElementById('time-filter').addEventListener('change', (e) => {
+    // Update time filter and refresh map
+    updateMapIfCapturing();
+  });
+  
+  // Protocol filter
+  document.getElementById('protocol-filter').addEventListener('change', (e) => {
+    // Implement protocol filtering
+    updateMapIfCapturing();
+  });
+  await updateMapIfCapturing();
+  setInterval(updateMapIfCapturing, 3000);
+
+})();
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    window._mapPaused = true;
+  } else {
+    window._mapPaused = false;
+    updateMapIfCapturing(); // refresh once on return
+  }
+});
+
+</script>
+{% endblock %}

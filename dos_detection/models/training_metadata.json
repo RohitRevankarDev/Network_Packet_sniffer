@@ -1,0 +1,15 @@
+{
+  "training_date": "2025-11-14T04:56:34.321809",
+  "models_trained": [
+    "random_forest",
+    "gradient_boosting"
+  ],
+  "feature_count": 66,
+  "dos_feature_count": 24,
+  "classes": [
+    "Benign",
+    "DDOS attack-HOIC",
+    "DDOS attack-LOIC-UDP"
+  ],
+  "dataset_type": "CIC-IDS2018_DoS_Simple"
+}

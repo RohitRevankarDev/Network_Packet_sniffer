@@ -1,0 +1,656 @@
+{% extends "base.html" %}
+{% block title %}Statistics — PacketTracer{% endblock %}
+
+{% block hero_title %}Real-Time Network Analytics{% endblock %}
+{% block hero_text %}Live packet capture analysis with comprehensive traffic insights and security monitoring{% endblock %}
+
+{% block hero_actions %}
+<div class="hero-actions">
+    <button id="refresh-btn" type="button" onclick="window.location.reload()" class="btn btn-primary">
+        <i class="fas fa-sync-alt"></i> Refresh Page
+    </button>
+</div>
+{% endblock %}
+
+{% block hero_extra %}
+<div class="pill" id="capture-status">
+    <i class="fas fa-circle" id="status-icon"></i>
+    <span id="status-text">Checking...</span>
+</div>
+<div class="pill" id="stats-info">
+    <i class="fas fa-chart-line"></i>
+    <span id="update-time">Last updated: Never</span>
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 20px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #666;
+  }
+  
+  .status-dot.active { background: #00ff88; box-shadow: 0 0 8px rgba(0,255,136,0.4); }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 25px;
+    margin: 40px 0;
+  }
+  
+  .stats-card {
+    background: linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.008));
+    border: 1px solid rgba(255,255,255,0.02);
+    border-radius: 12px;
+    padding: 25px;
+    min-height: 350px;
+  }
+  
+  .stats-card.full-width {
+    grid-column: 1 / -1;
+    min-height: 300px;
+  }
+  
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+  }
+  
+  .card-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: #dffcff;
+  }
+
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 15px;
+    margin-bottom: 30px;
+  }
+  
+  @media (max-width: 1200px) {
+    .summary-grid {
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    }
+  }
+  
+  .summary-item {
+    text-align: center;
+    padding: 20px;
+    background: rgba(255,255,255,0.02);
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.05);
+  }
+  
+  .summary-number {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 5px;
+  }
+  
+  .summary-label {
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .chart-container {
+    height: 280px;
+    background: rgba(255,255,255,0.02);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    position: relative;
+    overflow: hidden;
+  }
+  
+  .stats-card.full-width .chart-container {
+    height: 220px;
+  }
+  
+  @media (max-width: 768px) {
+    .stats-grid {
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    
+    .stats-card {
+      min-height: 300px;
+    }
+    
+    .chart-container {
+      height: 250px;
+    }
+    
+    .stats-card.full-width .chart-container {
+      height: 200px;
+    }
+  }
+
+  .list-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+  }
+  
+  .list-item:last-child {
+    border-bottom: none;
+  }
+  
+  .list-label {
+    color: #e6f0f2;
+    font-size: 0.9rem;
+  }
+  
+  .list-value {
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  .full-width {
+    grid-column: 1 / -1;
+  }
+
+  /* Simple bar chart styles */
+  .bar-chart {
+    display: flex;
+    align-items: end;
+    height: 150px;
+    gap: 4px;
+    padding: 10px;
+  }
+  
+  .bar {
+    background: linear-gradient(to top, var(--accent), var(--accent-2));
+    min-width: 8px;
+    border-radius: 2px 2px 0 0;
+    position: relative;
+    transition: all 0.3s ease;
+  }
+  
+  .bar:hover {
+    opacity: 0.8;
+  }
+
+  .loading {
+    color: var(--muted);
+    text-align: center;
+    padding: 40px;
+  }
+</style>
+
+<!-- Real-Time Summary Statistics -->
+<div class="summary-grid" id="summary-grid">
+  <div class="summary-item">
+    <div class="summary-number" id="total-packets">-</div>
+    <div class="summary-label">
+      <i class="fas fa-stream"></i> Total Packets
+    </div>
+  </div>
+  <div class="summary-item">
+    <div class="summary-number" id="packets-per-sec">-</div>
+    <div class="summary-label">
+      <i class="fas fa-tachometer-alt"></i> Packets/sec
+    </div>
+  </div>
+  <div class="summary-item">
+    <div class="summary-number" id="unique-ips">-</div>
+    <div class="summary-label">
+      <i class="fas fa-network-wired"></i> Unique IPs
+    </div>
+  </div>
+  <div class="summary-item">
+    <div class="summary-number" id="active-flows">-</div>
+    <div class="summary-label">
+      <i class="fas fa-exchange-alt"></i> Active Flows
+    </div>
+  </div>
+  <div class="summary-item">
+    <div class="summary-number" id="anomaly-score">-</div>
+    <div class="summary-label">
+      <i class="fas fa-shield-alt"></i> Security Score
+    </div>
+  </div>
+</div>
+
+<!-- Statistics Grid -->
+<div class="stats-grid">
+  
+  <!-- Protocol Distribution Chart (Full Width) -->
+  <div class="stats-card full-width">
+    <div class="card-header">
+      <div class="card-title">
+        <i class="fas fa-layer-group"></i> Protocol Distribution (Packets per Protocol)
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="protocol-chart" width="800" height="220"></canvas>
+    </div>
+  </div>
+
+  <!-- Second Row: 2x2 Grid -->
+  <!-- Top Source IPs Chart -->
+  <div class="stats-card">
+    <div class="card-header">
+      <div class="card-title">
+        <i class="fas fa-users"></i> Top Source IPs
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="source-ips-chart" width="400" height="280"></canvas>
+    </div>
+  </div>
+
+  <!-- Service Ports Chart -->
+  <div class="stats-card">
+    <div class="card-header">
+      <div class="card-title">
+        <i class="fas fa-server"></i> Top Service Ports
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="ports-chart" width="400" height="280"></canvas>
+    </div>
+  </div>
+
+  <!-- Geographic Distribution Chart -->
+  <div class="stats-card">
+    <div class="card-header">
+      <div class="card-title">
+        <i class="fas fa-globe"></i> Geographic Distribution
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="geographic-chart" width="400" height="280"></canvas>
+    </div>
+  </div>
+
+  <!-- Packet Size Distribution Chart -->
+  <div class="stats-card">
+    <div class="card-header">
+      <div class="card-title">
+        <i class="fas fa-weight-hanging"></i> Packet Size Distribution
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="size-chart" width="400" height="280"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+let statsData = {};
+let charts = {};
+let ws = null;
+
+// Initialize
+document.addEventListener('DOMContentLoaded', function() {
+  initializeCharts();
+  checkCaptureStatus();
+  loadStatistics(true);
+  initWebSocket();
+  
+  // Auto-refresh every 30 seconds (WebSocket provides real-time updates)
+  setInterval(() => {
+    checkCaptureStatus();
+    loadStatistics(true);
+  }, 30000);
+});
+
+// Initialize WebSocket for live updates
+function initWebSocket() {
+  const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/live/packets/`;
+  ws = new WebSocket(wsUrl);
+  
+  ws.onopen = () => {
+    console.log('Statistics WebSocket connected');
+  };
+  
+  ws.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'packet' && msg.packet) {
+        // Update statistics when new packet arrives
+        setTimeout(() => loadStatistics(true), 1000); // Small delay to let DB update
+      }
+    } catch (err) {
+      console.error('WebSocket message error:', err);
+    }
+  };
+  
+  ws.onclose = () => {
+    console.log('Statistics WebSocket closed, attempting to reconnect in 5 seconds...');
+    setTimeout(initWebSocket, 5000);
+  };
+  
+  ws.onerror = (error) => {
+    console.error('Statistics WebSocket error:', error);
+  };
+}
+
+// Check if packet capture is active
+async function checkCaptureStatus() {
+  try {
+    const response = await fetch('/api/sniffer/status/');
+    const data = await response.json();
+    updateCaptureStatus(data.running);
+  } catch (error) {
+    console.error('Failed to check capture status:', error);
+    updateCaptureStatus(false);
+  }
+}
+
+function updateCaptureStatus(isRunning) {
+  const statusIcon = document.getElementById('status-icon');
+  const statusText = document.getElementById('status-text');
+  
+  if (isRunning) {
+    statusIcon.style.color = '#48dbfb';
+    statusText.textContent = 'Live Capture Active';
+  } else {
+    statusIcon.style.color = '#ff6b6b';
+    statusText.textContent = 'Capture Stopped';
+  }
+}
+
+async function loadStatistics(bypassCache=false) {
+  try {
+    const url = new URL(window.location.origin + '/api/packet-statistics/');
+    // default to last 60 minutes
+    url.searchParams.set('minutes', '60');
+    if (bypassCache) url.searchParams.set('_', Date.now().toString());
+
+    const response = await fetch(url.toString(), { cache: 'no-store' });
+    if (response.ok) {
+      statsData = await response.json();
+      updateAllDisplays();
+    } else {
+      console.error('Failed to load statistics');
+    }
+  } catch (error) {
+    console.error('Error loading statistics:', error);
+  }
+}
+
+function updateAllDisplays() {
+  updateSummary();
+  updateProtocolChart();
+  updateSourceIPsChart();
+  updatePortsChart();
+  updateGeographicChart();
+  updateSizeChart();
+  updateLastUpdateTime();
+}
+
+function updateLastUpdateTime() {
+  const updateTime = document.getElementById('update-time');
+  if (updateTime) {
+    updateTime.textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
+  }
+}
+
+// Initialize all charts
+function initializeCharts() {
+  // Protocol Distribution Chart
+  const protocolCtx = document.getElementById('protocol-chart').getContext('2d');
+  charts.protocol = new Chart(protocolCtx, {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [{
+        label: 'Packets',
+        data: [],
+        backgroundColor: 'rgba(0, 183, 255, 0.6)',
+        borderColor: 'rgba(0, 183, 255, 1)',
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: true },
+        title: { display: true, text: 'Protocol Distribution' }
+      },
+      scales: {
+        y: { beginAtZero: true }
+      }
+    }
+  });
+
+  // Source IPs Chart
+  const sourceCtx = document.getElementById('source-ips-chart').getContext('2d');
+  charts.sourceIPs = new Chart(sourceCtx, {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [{
+        label: 'Packets',
+        data: [],
+        backgroundColor: 'rgba(54, 162, 235, 0.6)',
+        borderColor: 'rgba(54, 162, 235, 1)',
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: true },
+        title: { display: true, text: 'Top Source IPs' }
+      },
+      scales: {
+        y: { beginAtZero: true }
+      }
+    }
+  });
+
+  // Ports Chart
+  const portsCtx = document.getElementById('ports-chart').getContext('2d');
+  charts.ports = new Chart(portsCtx, {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [{
+        label: 'Packets',
+        data: [],
+        backgroundColor: 'rgba(255, 99, 132, 0.6)',
+        borderColor: 'rgba(255, 99, 132, 1)',
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      indexAxis: 'y',
+      plugins: {
+        legend: { display: true },
+        title: { display: true, text: 'Top Service Ports' }
+      },
+      scales: {
+        x: { beginAtZero: true }
+      }
+    }
+  });
+
+  // Geographic Chart
+  const geoCtx = document.getElementById('geographic-chart').getContext('2d');
+  charts.geographic = new Chart(geoCtx, {
+    type: 'pie',
+    data: {
+      labels: [],
+      datasets: [{
+        data: [],
+        backgroundColor: [
+          '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', 
+          '#9966FF', '#FF9F40', '#FF6384', '#C9CBCF'
+        ]
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom' },
+        title: { display: true, text: 'Geographic Distribution' }
+      }
+    }
+  });
+
+  // Size Distribution Chart
+  const sizeCtx = document.getElementById('size-chart').getContext('2d');
+  charts.size = new Chart(sizeCtx, {
+    type: 'bar',
+    data: {
+      labels: [],
+      datasets: [{
+        label: 'Packets',
+        data: [],
+        backgroundColor: 'rgba(75, 192, 192, 0.6)',
+        borderColor: 'rgba(75, 192, 192, 1)',
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: true },
+        title: { display: true, text: 'Packet Size Distribution' }
+      },
+      scales: {
+        y: { beginAtZero: true }
+      }
+    }
+  });
+}
+
+function updateSummary() {
+  if (!statsData.summary) return;
+  
+  // Calculate real-time metrics
+  const totalPackets = statsData.summary.total_packets || 0;
+  const totalBytes = statsData.summary.total_bytes || 0;
+  const avgSize = statsData.summary.avg_packet_size || 0;
+  
+  // Estimate packets per second (based on last minute data)
+  const packetsPerSec = statsData.minute_trend && statsData.minute_trend.length > 0 
+    ? Math.round(statsData.minute_trend[statsData.minute_trend.length - 1].packets / 60) 
+    : 0;
+  
+  // Count unique IPs
+  const uniqueIps = (statsData.top_sources?.length || 0) + (statsData.top_destinations?.length || 0);
+  
+  // Estimate active flows (unique src-dst pairs)
+  const activeFlows = Math.min(totalPackets, uniqueIps * 2);
+  
+  // Simple security score (100 - percentage of suspicious activity)
+  const suspiciousScore = Math.min(100, (packetsPerSec > 100 ? 20 : 0) + (uniqueIps > 50 ? 30 : 0));
+  const securityScore = Math.max(0, 100 - suspiciousScore);
+  
+  // Update display
+  document.getElementById('total-packets').textContent = formatNumber(totalPackets);
+  document.getElementById('packets-per-sec').textContent = packetsPerSec.toString();
+  document.getElementById('unique-ips').textContent = uniqueIps.toString();
+  document.getElementById('active-flows').textContent = formatNumber(activeFlows);
+  document.getElementById('anomaly-score').textContent = securityScore + '%';
+  
+  // Color code security score
+  const scoreElement = document.getElementById('anomaly-score');
+  if (securityScore >= 80) {
+    scoreElement.style.color = '#48dbfb';
+  } else if (securityScore >= 60) {
+    scoreElement.style.color = '#feca57';
+  } else {
+    scoreElement.style.color = '#ff6b6b';
+  }
+}
+
+// Chart update functions
+function updateProtocolChart() {
+  if (!statsData.protocols || statsData.protocols.length === 0) return;
+  
+  const protocols = statsData.protocols.slice(0, 10);
+  charts.protocol.data.labels = protocols.map(p => p.protocol.toUpperCase());
+  charts.protocol.data.datasets[0].data = protocols.map(p => p.count);
+  charts.protocol.update();
+}
+
+function updateSourceIPsChart() {
+  if (!statsData.top_sources || statsData.top_sources.length === 0) return;
+  
+  const sources = statsData.top_sources.slice(0, 10);
+  charts.sourceIPs.data.labels = sources.map(s => s.src_ip);
+  charts.sourceIPs.data.datasets[0].data = sources.map(s => s.count);
+  charts.sourceIPs.update();
+}
+
+function updatePortsChart() {
+  if (!statsData.top_dst_ports || statsData.top_dst_ports.length === 0) return;
+  
+  const ports = statsData.top_dst_ports.slice(0, 10);
+  charts.ports.data.labels = ports.map(p => `Port ${p.dst_port}`);
+  charts.ports.data.datasets[0].data = ports.map(p => p.count);
+  charts.ports.update();
+}
+
+function updateGeographicChart() {
+  if (!statsData.geographic || statsData.geographic.length === 0) return;
+  
+  const countries = statsData.geographic.slice(0, 8);
+  charts.geographic.data.labels = countries.map(c => c.country || 'Unknown');
+  charts.geographic.data.datasets[0].data = countries.map(c => c.count);
+  charts.geographic.update();
+}
+
+function updateSizeChart() {
+  if (!statsData.size_distribution || statsData.size_distribution.length === 0) return;
+  
+  charts.size.data.labels = statsData.size_distribution.map(s => s.range);
+  charts.size.data.datasets[0].data = statsData.size_distribution.map(s => s.count);
+  charts.size.update();
+}
+
+
+function formatNumber(num) {
+  if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+  if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+  return num.toString();
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(1) + 'GB';
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + 'MB';
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + 'KB';
+  return bytes + 'B';
+}
+</script>
+
+{% endblock %}

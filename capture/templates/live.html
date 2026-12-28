@@ -1,0 +1,64 @@
+<h2>Live Packets</h2>
+<table id="packets">
+  <thead>
+    <tr>
+      <th>Time</th>
+      <th>Source IP</th>
+      <th>Src Port</th>
+      <th>Destination IP</th>
+      <th>Dst Port</th>
+      <th>Protocol</th>
+      <th>Length</th>
+      <th>TTL</th>
+      <th>IPv</th>
+      <th>Flags</th>
+      <th>Payload</th>
+      <th>Country</th>
+      <th>Org</th>
+      <th>Summary</th>
+    </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<script>
+  // WebSocket client (daphne must be running). If you're using polling, adapt similarly.
+  const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+  const wsUrl = `${protocol}://${location.host}/ws/live/packets/`;
+  const ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => console.log('WebSocket connected');
+    ws.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.type === 'packet') {
+        const p = data.packet;
+        const payloadShort = p.payload_preview
+        ? (p.payload_preview.length > 60
+            ? p.payload_preview.slice(0, 60) + '...'
+            : p.payload_preview)
+        : '';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+        <td>${new Date(p.timestamp).toLocaleTimeString()}</td>
+        <td>${p.src_ip || ''}</td>
+        <td>${p.src_port || ''}</td>
+        <td>${p.dst_ip || ''}</td>
+        <td>${p.dst_port || ''}</td>
+        <td>${p.protocol || ''}</td>
+        <td>${p.length || ''}</td>
+        <td>${p.ttl || ''}</td>
+        <td>${p.ip_version || ''}</td>
+        <td>${p.tcp_flags || ''}</td>
+        <td title="${p.payload_preview || ''}">${payloadShort}</td>
+        <td>${p.country || ''}</td>
+        <td>${p.organization || ''}</td>
+        <td>${p.summary || ''}</td>`;
+        const tbody = document.querySelector('#packets tbody');
+        tbody.insertBefore(tr, tbody.firstChild);
+        if (tbody.childElementCount > 300) tbody.removeChild(tbody.lastChild);
+    }
+    };
+
+  ws.onclose = () => console.log('WebSocket closed');
+  ws.onerror = (err) => console.error('WS error', err);
+</script>
